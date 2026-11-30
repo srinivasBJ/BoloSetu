@@ -1,0 +1,21 @@
+BoloSetu — Multilingual Voice Bridge & Guided Civic Issue Reporting Web Application
+
+Copyright (c) 2026 srinivasBJ (BoloSetu web application modules)
+Upstream foundation derived from Whistral (Apache License, Version 2.0):
+Copyright (c) 2026 Luis Schröder / ThriveEngineer (https://github.com/ThriveEngineer/Whistral)
+
+Licensed under the Apache License, Version 2.0 (see LICENSE in repository root).
+
+Attribution Notice (Apache-2.0 Section 4):
+- This standalone web repository originated as a fork of the Whistral open-source
+  repository and retains Apache-2.0 licensing and upstream attribution.
+- Native macOS SwiftUI/Xcode components and macOS packaging scripts from the
+  upstream Whistral repository were removed during standalone web cleanup so this
+  repository contains the BoloSetu browser/Node web stack (client/, server/,
+  shared/, Docker configuration, automated tests, and submission assets).
+- Inherited repository notices and third-party dependency licenses (React, Express,
+  ws, Tailwind CSS, Lucide/Hugeicons, TypeScript, Vitest, etc.) remain intact.
+- Voice profile structure incorporates documented Sarvam AI API voices
+  (bulbul:v3, bulbul:v4-flash, saaras:v4, mayura:v1, sarvam-105b-conversations)
+  accessed server-side via official APIs; no external third-party audio binaries
+  are redistributed.

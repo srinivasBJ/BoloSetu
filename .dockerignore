@@ -1,0 +1,10 @@
+node_modules
+client/dist
+server/dist
+.git
+.env
+.env.local
+coverage
+submission
+*.zip
+.DS_Store

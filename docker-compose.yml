@@ -1,0 +1,23 @@
+services:
+  bolosetu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bolosetu-app
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - SARVAM_TRANSLATE_MODEL=${SARVAM_TRANSLATE_MODEL:-mayura:v1}
+      - SARVAM_STT_MODEL=${SARVAM_STT_MODEL:-saaras:v4}
+      - SARVAM_TTS_MODEL=${SARVAM_TTS_MODEL:-bulbul:v4-flash}
+      - SARVAM_CHAT_MODEL=${SARVAM_CHAT_MODEL:-sarvam-105b-conversations}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

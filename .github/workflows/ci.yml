@@ -1,0 +1,39 @@
+name: BoloSetu Web CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck client and server
+        run: npm run typecheck
+
+      - name: Build production bundles
+        run: npm run build
+
+      - name: Run unit and integration test suite
+        run: npm test
+
+      - name: Run HTTP & WebSocket smoke test
+        run: npm run test:smoke
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q

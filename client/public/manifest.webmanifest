@@ -1,0 +1,17 @@
+{
+  "name": "BoloSetu — Speak in your language. Hear it in theirs.",
+  "short_name": "BoloSetu",
+  "description": "Multilingual two-way voice bridge and guided civic issue reporting with local-first persistence.",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDFCF2",
+  "theme_color": "#24298E"
+}

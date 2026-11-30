@@ -1,0 +1,17 @@
+# Dependencies & Build Artifacts
+node_modules/
+client/dist/
+server/dist/
+coverage/
+
+# Local Environment & Secrets (Never commit)
+.env
+.env.local
+.env.*.local
+
+# OS & Editor Artifacts
+.DS_Store
+*.log
+
+# Local Release Archives
+*.zip

@@ -1,0 +1,298 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bolsetu-cream: #FDFCF2;
+    --bolsetu-lavender: #DCDAED;
+    --bolsetu-ink: #141418;
+    --bolsetu-royal: #24298E;
+    --bolsetu-teal: #0F766E;
+    --bolsetu-coral: #D13B3B;
+  }
+
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family:
+      'Plus Jakarta Sans',
+      'Inter',
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      'Noto Sans Telugu',
+      'Noto Sans Devanagari',
+      'Noto Sans Gujarati',
+      sans-serif;
+    background-color: var(--bolsetu-cream);
+    color: var(--bolsetu-ink);
+    accent-color: var(--bolsetu-royal);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* High-visibility keyboard focus ring */
+  :focus-visible {
+    outline: 2px solid var(--bolsetu-royal);
+    outline-offset: 2px;
+  }
+
+  :is(input, select, textarea):user-invalid {
+    border-color: var(--bolsetu-coral);
+    background-color: #fdecec;
+  }
+}
+
+/* Visually hidden helper for screen readers & skip links */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Editorial CSSS pill button styling */
+.csss-pill {
+  border-radius: 9999px;
+  border: 1.5px solid var(--bolsetu-ink);
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+/* Tactile crisp frame card */
+.csss-frame {
+  background-color: var(--bolsetu-cream);
+  border: 1.5px solid var(--bolsetu-ink);
+  border-radius: 1rem;
+}
+
+/* Lavender workspace zone (#DCDAED) */
+.csss-lavender-zone {
+  background-color: var(--bolsetu-lavender);
+  border: 1.5px solid var(--bolsetu-ink);
+  border-radius: 1.25rem;
+}
+
+/* Frosh-style double-outlined soft lavender card (Image 2 editorial aesthetic) */
+.frosh-card {
+  position: relative;
+  background-color: var(--bolsetu-lavender);
+  border: 1.5px solid var(--bolsetu-ink);
+  border-radius: 0.75rem;
+}
+
+.frosh-card::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid rgba(20, 20, 24, 0.75);
+  border-radius: 0.8rem;
+  pointer-events: none;
+  transform: rotate(-0.35deg);
+}
+
+.frosh-card-alt::before {
+  transform: rotate(0.35deg);
+}
+
+/* Compositor-safe entrance for newly added turns and panels */
+@keyframes turn-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-up {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fade-up {
+    animation: turn-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .orb-drift-slow {
+    animation: orb-drift 11s ease-in-out infinite alternate;
+  }
+
+  .orb-drift-alt {
+    animation: orb-drift-reverse 14s ease-in-out infinite alternate;
+  }
+
+  .ripple-ring {
+    animation: ripple-expand 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .walker-bob {
+    animation: walker-bob 0.65s ease-in-out infinite alternate;
+    transform-origin: center;
+  }
+
+  .walker-leg-left {
+    animation: walker-stride-a 0.55s ease-in-out infinite alternate;
+    transform-origin: 33px 52px;
+  }
+
+  .walker-leg-right {
+    animation: walker-stride-b 0.55s ease-in-out infinite alternate;
+    transform-origin: 41px 52px;
+  }
+
+  .walker-arm {
+    animation: walker-arm-wave 0.55s ease-in-out infinite alternate;
+    transform-origin: 47px 40px;
+  }
+
+  .talk-mouth {
+    animation: talk-mouth-pulse 0.34s ease-in-out infinite alternate;
+    transform-origin: 42px 26px;
+  }
+
+  .talk-wave {
+    animation: talk-wave-pulse 0.9s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes walker-bob {
+  0% { transform: translateY(0px); }
+  100% { transform: translateY(-2.5px); }
+}
+
+@keyframes walker-stride-a {
+  0% { transform: rotate(-14deg); }
+  100% { transform: rotate(16deg); }
+}
+
+@keyframes walker-stride-b {
+  0% { transform: rotate(16deg); }
+  100% { transform: rotate(-14deg); }
+}
+
+@keyframes walker-arm-wave {
+  0% { transform: rotate(-8deg); }
+  100% { transform: rotate(12deg); }
+}
+
+@keyframes talk-mouth-pulse {
+  0% { transform: scaleY(0.45); }
+  100% { transform: scaleY(1.1); }
+}
+
+@keyframes talk-wave-pulse {
+  0% { opacity: 0.45; transform: translateX(0px); }
+  100% { opacity: 1; transform: translateX(2px); }
+}
+
+.bolsetu-shiny {
+  color: var(--bolsetu-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .bolsetu-shiny {
+    background-image: linear-gradient(
+      115deg,
+      #141418 0%,
+      #141418 35%,
+      #24298E 50%,
+      #0F766E 58%,
+      #141418 72%,
+      #141418 100%
+    );
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: bolsetu-shine 5s linear infinite;
+  }
+}
+
+@keyframes bolsetu-shine {
+  from {
+    background-position: 180% center;
+  }
+  to {
+    background-position: -40% center;
+  }
+}
+
+@keyframes orb-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(8px, -10px, 0) scale(1.04);
+  }
+}
+
+@keyframes orb-drift-reverse {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-10px, 8px, 0) scale(1.03);
+  }
+}
+
+@keyframes ripple-expand {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.48;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+/* Fallback for older browsers without accent-color support */
+@supports not (accent-color: #24298E) {
+  input[type='checkbox'],
+  input[type='radio'] {
+    outline: 1.5px solid var(--bolsetu-ink);
+  }
+}
+
+/* Forced Colors / High Contrast Mode support */
+@media (forced-colors: active) {
+  .csss-pill,
+  .csss-frame,
+  .csss-lavender-zone,
+  .frosh-card {
+    border: 1.5px solid CanvasText;
+    background-color: Canvas;
+    color: CanvasText;
+  }
+}
+
+/* Clean custom scrollbar matching cream & lavender palette */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fdfcf2;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c8c5de;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9893b8;
+}

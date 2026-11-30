@@ -1,0 +1,46 @@
+{
+  "name": "bolsetu",
+  "version": "0.2.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "BoloSetu — Local-First Multilingual Voice Bridge & Guided Civic Reporting Web Application (built on Whistral)",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch server/src/index.ts & vite --port 5173",
+    "dev:server": "tsx watch server/src/index.ts",
+    "dev:client": "vite --port 5173",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "build:server": "tsc -p server/tsconfig.json",
+    "start": "node server/dist/server/src/index.js",
+    "typecheck": "tsc --noEmit -p client/tsconfig.json && tsc --noEmit -p server/tsconfig.json",
+    "test": "vitest run",
+    "test:smoke": "tsx server/tests/smoke.ts"
+  },
+  "dependencies": {
+    "@hugeicons/core-free-icons": "^4.4.0",
+    "@hugeicons/react": "^1.1.10",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@types/supertest": "^6.0.2",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "fake-indexeddb": "^6.0.0",
+    "postcss": "^8.4.49",
+    "supertest": "^7.0.0",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
