@@ -103,8 +103,42 @@ export class SarvamBatchSpeechProvider {
   }
 
   private sanitizeError(err: unknown): string {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return 'Sarvam Batch upstream request timed out.';
+    }
     const raw = err instanceof Error ? err.message : String(err ?? 'Unknown error');
-    return this.apiKey ? raw.replace(this.apiKey, '[REDACTED]') : raw;
+    return this.apiKey ? raw.replaceAll(this.apiKey, '[REDACTED]') : raw;
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number = 20_000
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await this.fetchFn(url, {
+        ...init,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private pruneCache(): void {
+    const cutoff = Date.now() - 15 * 60 * 1000;
+    for (const [k, meta] of this.requestDedup.entries()) {
+      if (meta.createdAt < cutoff || this.requestDedup.size > 500) {
+        this.requestDedup.delete(k);
+        this.jobMeta.delete(meta.jobId);
+      }
+    }
+    if (this.jobMeta.size > 500) {
+      const oldestKey = this.jobMeta.keys().next().value;
+      if (oldestKey) this.jobMeta.delete(oldestKey);
+    }
   }
 
   private extractApiMessage(body: Record<string, unknown>, fallbackStatus: number): string {
@@ -161,6 +195,8 @@ export class SarvamBatchSpeechProvider {
       };
     }
 
+    this.pruneCache();
+
     // Idempotent duplicate request protection
     if (input.clientRequestId) {
       const existing = this.requestDedup.get(input.clientRequestId);
@@ -174,22 +210,26 @@ export class SarvamBatchSpeechProvider {
 
     try {
       // 1. Initiate job
-      const initRes = await this.fetchFn(this.endpointBase, {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': this.apiKey,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          job_parameters: {
-            model: this.model,
-            mode,
-            language_code: sarvamLang,
-            with_diarization: false,
-            with_timestamps: false,
+      const initRes = await this.fetchWithTimeout(
+        this.endpointBase,
+        {
+          method: 'POST',
+          headers: {
+            'api-subscription-key': this.apiKey,
+            'content-type': 'application/json',
           },
-        }),
-      });
+          body: JSON.stringify({
+            job_parameters: {
+              model: this.model,
+              mode,
+              language_code: sarvamLang,
+              with_diarization: false,
+              with_timestamps: false,
+            },
+          }),
+        },
+        20_000
+      );
       const initBody = (await initRes.json().catch(() => ({}))) as BatchInitResponse;
       if (!initRes.ok || !initBody.job_id) {
         const msg = this.extractApiMessage(initBody as Record<string, unknown>, initRes.status);
@@ -222,14 +262,18 @@ export class SarvamBatchSpeechProvider {
       }
 
       // 2. Request upload URL
-      const uploadMetaRes = await this.fetchFn(`${this.endpointBase}/upload-files`, {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': this.apiKey,
-          'content-type': 'application/json',
+      const uploadMetaRes = await this.fetchWithTimeout(
+        `${this.endpointBase}/upload-files`,
+        {
+          method: 'POST',
+          headers: {
+            'api-subscription-key': this.apiKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ job_id: jobId, files: [filename] }),
         },
-        body: JSON.stringify({ job_id: jobId, files: [filename] }),
-      });
+        20_000
+      );
       const uploadMetaBody = (await uploadMetaRes.json().catch(() => ({}))) as BatchUploadUrlsResponse;
       const uploadUrl = uploadMetaBody.upload_urls?.[filename]?.file_url;
       if (!uploadMetaRes.ok || !uploadUrl) {
@@ -262,11 +306,15 @@ export class SarvamBatchSpeechProvider {
         putHeaders['x-ms-blob-type'] = 'BlockBlob';
       }
 
-      const putRes = await this.fetchFn(uploadUrl, {
-        method: 'PUT',
-        headers: putHeaders,
-        body: new Uint8Array(input.audioBuffer),
-      });
+      const putRes = await this.fetchWithTimeout(
+        uploadUrl,
+        {
+          method: 'PUT',
+          headers: putHeaders,
+          body: new Uint8Array(input.audioBuffer),
+        },
+        45_000
+      );
       if (!putRes.ok) {
         return {
           jobId,
@@ -283,12 +331,16 @@ export class SarvamBatchSpeechProvider {
       }
 
       // 4. Start processing job
-      const startRes = await this.fetchFn(`${this.endpointBase}/${encodeURIComponent(jobId)}/start`, {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': this.apiKey,
+      const startRes = await this.fetchWithTimeout(
+        `${this.endpointBase}/${encodeURIComponent(jobId)}/start`,
+        {
+          method: 'POST',
+          headers: {
+            'api-subscription-key': this.apiKey,
+          },
         },
-      });
+        20_000
+      );
       if (!startRes.ok) {
         const startBody = (await startRes.json().catch(() => ({}))) as Record<string, unknown>;
         return {
@@ -375,11 +427,12 @@ export class SarvamBatchSpeechProvider {
     }
 
     try {
-      const statusRes = await this.fetchFn(
+      const statusRes = await this.fetchWithTimeout(
         `${this.endpointBase}/${encodeURIComponent(jobId)}/status`,
         {
           headers: { 'api-subscription-key': this.apiKey },
-        }
+        },
+        15_000
       );
       const body = (await statusRes.json().catch(() => ({}))) as BatchStatusResponse;
 
@@ -453,14 +506,18 @@ export class SarvamBatchSpeechProvider {
       }
 
       // Retrieve download URL for primary output JSON
-      const dlMetaRes = await this.fetchFn(`${this.endpointBase}/download-files`, {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': this.apiKey,
-          'content-type': 'application/json',
+      const dlMetaRes = await this.fetchWithTimeout(
+        `${this.endpointBase}/download-files`,
+        {
+          method: 'POST',
+          headers: {
+            'api-subscription-key': this.apiKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ job_id: jobId, files: outputFiles }),
         },
-        body: JSON.stringify({ job_id: jobId, files: outputFiles }),
-      });
+        15_000
+      );
       const dlMetaBody = (await dlMetaRes.json().catch(() => ({}))) as BatchDownloadUrlsResponse;
       const firstFile = outputFiles[0];
       const dlUrl = dlMetaBody.download_urls?.[firstFile]?.file_url;
@@ -480,7 +537,7 @@ export class SarvamBatchSpeechProvider {
         };
       }
 
-      const transcriptRes = await this.fetchFn(dlUrl);
+      const transcriptRes = await this.fetchWithTimeout(dlUrl, {}, 20_000);
       const transcriptJson = (await transcriptRes.json().catch(() => ({}))) as BatchTranscriptFileJson;
 
       const rawTranscript =

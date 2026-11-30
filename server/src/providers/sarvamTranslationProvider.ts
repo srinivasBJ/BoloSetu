@@ -77,7 +77,8 @@ export class SarvamTranslationProvider implements TranslationProvider {
   async translate(
     text: string,
     sourceLanguage: string,
-    targetLanguage: string
+    targetLanguage: string,
+    timeoutMs: number = 15_000
   ): Promise<TranslationResult> {
     const trimmed = text.trim();
     const srcNorm =
@@ -152,6 +153,9 @@ export class SarvamTranslationProvider implements TranslationProvider {
       };
     }
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       const response = await this.fetchFn(this.endpoint, {
         method: 'POST',
@@ -165,6 +169,7 @@ export class SarvamTranslationProvider implements TranslationProvider {
           target_language_code: sarvamTarget,
           model: this.model,
         }),
+        signal: controller.signal,
       });
 
       const body = (await response.json().catch(() => ({}))) as SarvamApiResponse;
@@ -173,6 +178,7 @@ export class SarvamTranslationProvider implements TranslationProvider {
           typeof body.error === 'string'
             ? body.error
             : body.error?.message ?? body.message ?? `HTTP ${response.status}`;
+        const safeApiMessage = this.apiKey ? apiMessage.replaceAll(this.apiKey, '[REDACTED]') : apiMessage;
         return {
           originalText: trimmed,
           translatedText: trimmed,
@@ -184,8 +190,8 @@ export class SarvamTranslationProvider implements TranslationProvider {
           preservedEntities: [],
           missingEntities: [],
           requiresConfirmation: true,
-          confirmationReason: `Sarvam translation failed (${apiMessage}). Original text preserved.`,
-          error: `Sarvam API error: ${apiMessage}`,
+          confirmationReason: `Sarvam translation failed (${safeApiMessage}). Original text preserved.`,
+          error: `Sarvam API error: ${safeApiMessage}`,
         };
       }
 
@@ -212,7 +218,13 @@ export class SarvamTranslationProvider implements TranslationProvider {
         note: `Translated via Sarvam (${this.model}). Request ID: ${body.request_id ?? 'n/a'}`,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Network error';
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const rawMsg = isAbort
+        ? 'Sarvam translation request timed out.'
+        : err instanceof Error
+          ? err.message
+          : 'Network error';
+      const message = this.apiKey ? rawMsg.replaceAll(this.apiKey, '[REDACTED]') : rawMsg;
       return {
         originalText: trimmed,
         translatedText: trimmed,
@@ -227,6 +239,8 @@ export class SarvamTranslationProvider implements TranslationProvider {
         confirmationReason: `Cloud translation unreachable (${message}). Original text preserved.`,
         error: `Sarvam network failure: ${message}`,
       };
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

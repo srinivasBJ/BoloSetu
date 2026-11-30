@@ -53,7 +53,7 @@ export const MicrophonePermissionHelp: React.FC<MicrophonePermissionHelpProps> =
         <div className="pl-6 space-y-1 text-ink-muted">
           <p className="font-medium text-ink">To enable microphone access (Brave / Chrome on macOS):</p>
           <ol className="list-decimal list-inside space-y-0.5">
-            <li>Click the site permissions icon beside localhost:3000 in the address bar.</li>
+            <li>Click the site permissions icon beside the site URL in the address bar.</li>
             <li>Allow Microphone access for this site.</li>
             <li>Open macOS System Settings → Privacy &amp; Security → Microphone.</li>
             <li>Ensure Brave Browser (or your active browser) is permitted to use the microphone.</li>

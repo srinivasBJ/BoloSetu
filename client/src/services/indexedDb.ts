@@ -289,12 +289,15 @@ export async function importBackupJson(
 
   if (Array.isArray(payload.conversations)) {
     for (const item of payload.conversations) {
+      if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
+        continue;
+      }
       const { audioBase64, ttsAudioBase64, variants, ...rest } = item;
       let restoredVariants: ConversationRecord['variants'];
-      if (variants) {
+      if (variants && typeof variants === 'object') {
         restoredVariants = {};
         for (const [langKey, v] of Object.entries(variants)) {
-          if (!v) continue;
+          if (!v || typeof v !== 'object') continue;
           const { ttsAudioBase64: vBase64, ...vRest } = v;
           restoredVariants[langKey] = {
             ...vRest,
@@ -319,6 +322,14 @@ export async function importBackupJson(
 
   if (Array.isArray(payload.complaints)) {
     for (const comp of payload.complaints) {
+      if (
+        !comp ||
+        typeof comp !== 'object' ||
+        typeof comp.complaint_id !== 'string' ||
+        !comp.complaint_id.trim()
+      ) {
+        continue;
+      }
       await saveComplaint(comp);
       complaintsImported += 1;
     }
@@ -326,6 +337,9 @@ export async function importBackupJson(
 
   if (Array.isArray(payload.syncQueue)) {
     for (const qItem of payload.syncQueue) {
+      if (!qItem || typeof qItem !== 'object' || typeof qItem.id !== 'string' || !qItem.id.trim()) {
+        continue;
+      }
       await enqueueSyncItem(qItem);
       queueImported += 1;
     }

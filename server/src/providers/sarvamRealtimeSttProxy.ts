@@ -13,12 +13,18 @@ export const DEFAULT_SARVAM_REALTIME_WS_URL =
 export const REALTIME_STT_WS_PATH = '/ws/speech';
 const MAX_PENDING_AUDIO_CHUNKS = 50; // ~5 seconds at 100 ms/frame
 const SAFE_SUBCHUNK_BYTES = 3200; // 100 ms @ 16 kHz linear16 mono (well below 16000-byte fast-stream cap)
+const DEFAULT_MAX_CONCURRENT_CLIENTS = 30;
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_SESSION_DURATION_MS = 10 * 60 * 1000;
 
 export interface RealtimeSttProxyDeps {
   config: ServerConfig;
   upstreamEndpoint?: string;
   createUpstreamWs?: (url: string, headers: Record<string, string>) => WebSocket;
   keepaliveIntervalMs?: number;
+  maxConcurrentClients?: number;
+  handshakeTimeoutMs?: number;
+  maxSessionDurationMs?: number;
 }
 
 export function buildSarvamRealtimeUrl(options: {
@@ -192,8 +198,11 @@ export function attachRealtimeSttProxy(
   server: http.Server,
   deps: RealtimeSttProxyDeps
 ): { wss: WebSocketServer; close: () => Promise<void> } {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   const keepaliveMs = deps.keepaliveIntervalMs ?? 25000;
+  const maxConcurrentClients = deps.maxConcurrentClients ?? DEFAULT_MAX_CONCURRENT_CLIENTS;
+  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const maxSessionDurationMs = deps.maxSessionDurationMs ?? DEFAULT_MAX_SESSION_DURATION_MS;
 
   const handleUpgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     const reqUrl = new URL(req.url ?? '/', 'http://localhost');
@@ -203,6 +212,16 @@ export function attachRealtimeSttProxy(
     }
 
     wss.handleUpgrade(req, socket, head, (clientWs) => {
+      if (wss.clients.size > maxConcurrentClients) {
+        sendJson(clientWs, {
+          type: 'error',
+          code: 'TOO_MANY_CONNECTIONS',
+          message: 'Too many active realtime speech sessions. Please retry shortly.',
+          recoverable: true,
+        });
+        clientWs.close(1013, 'Server busy');
+        return;
+      }
       wss.emit('connection', clientWs, req);
     });
   };
@@ -216,10 +235,20 @@ export function attachRealtimeSttProxy(
     let pendingAudio: Buffer[] = [];
     let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
     let stopGraceTimer: ReturnType<typeof setTimeout> | null = null;
+    let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+    let maxSessionTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = (reason?: string) => {
       if (closing) return;
       closing = true;
+      if (handshakeTimer) {
+        clearTimeout(handshakeTimer);
+        handshakeTimer = null;
+      }
+      if (maxSessionTimer) {
+        clearTimeout(maxSessionTimer);
+        maxSessionTimer = null;
+      }
       if (stopGraceTimer) {
         clearTimeout(stopGraceTimer);
         stopGraceTimer = null;
@@ -245,6 +274,32 @@ export function attachRealtimeSttProxy(
         }
       }
     };
+
+    handshakeTimer = setTimeout(() => {
+      if (!started && clientWs.readyState === WebSocket.OPEN) {
+        sendJson(clientWs, {
+          type: 'error',
+          code: 'HANDSHAKE_TIMEOUT',
+          message: 'Timed out waiting for realtime speech "start" frame.',
+          recoverable: false,
+        });
+        cleanup('handshake_timeout');
+      }
+    }, handshakeTimeoutMs);
+    handshakeTimer.unref();
+
+    maxSessionTimer = setTimeout(() => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        sendJson(clientWs, {
+          type: 'error',
+          code: 'SESSION_MAX_DURATION',
+          message: 'Realtime speech session reached the 10-minute safety duration limit.',
+          recoverable: true,
+        });
+        cleanup('max_session_duration');
+      }
+    }, maxSessionDurationMs);
+    maxSessionTimer.unref();
 
     const forwardPcmBuffer = (pcm: Buffer) => {
       if (pcm.byteLength === 0) return;
@@ -315,6 +370,10 @@ export function attachRealtimeSttProxy(
       }
 
       started = true;
+      if (handshakeTimer) {
+        clearTimeout(handshakeTimer);
+        handshakeTimer = null;
+      }
       const mode: 'transcribe' | 'codemix' =
         startMsg.mode === 'codemix' ? 'codemix' : 'transcribe';
       const streamType: 'fast' | 'balanced' =

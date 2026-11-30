@@ -29,6 +29,16 @@ import { SarvamTtsProvider } from './providers/sarvamTtsProvider.js';
 import { UnifiedVoiceProvider } from './providers/voiceProvider.js';
 import { ConversationOrchestrator } from './services/conversationOrchestrator.js';
 import { TranslationService } from './services/translationService.js';
+import { createRateLimiter } from './middleware/rateLimiter.js';
+
+const MAX_REST_AUDIO_BYTES = 15 * 1024 * 1024;
+const MAX_BATCH_AUDIO_BYTES = 25 * 1024 * 1024;
+const BATCH_JOB_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function isAllowedAudioMime(mimeType: string): boolean {
+  const base = mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return base.startsWith('audio/') || base === 'video/webm';
+}
 
 export interface AppDependencies {
   config?: ServerConfig;
@@ -40,6 +50,7 @@ export interface AppDependencies {
   civicAgent?: CivicComplaintAgent;
   orchestrator?: ConversationOrchestrator;
   staticDir?: string;
+  disableRateLimit?: boolean;
 }
 
 function resolveDefaultStaticDir(): string {
@@ -101,7 +112,37 @@ export function createApp(deps: AppDependencies = {}): Express {
   const staticDir = deps.staticDir ?? resolveDefaultStaticDir();
 
   const app = express();
-  app.use(express.json({ limit: '50mb' }));
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'microphone=(self), geolocation=(self), camera=()');
+    next();
+  });
+
+  const passthroughMiddleware = (_req: Request, _res: Response, next: NextFunction) => next();
+  const limit = (maxRequests: number, windowMs: number, name: string) =>
+    deps.disableRateLimit
+      ? passthroughMiddleware
+      : createRateLimiter({ maxRequests, windowMs, name });
+
+  const speechRestLimiter = limit(45, 60_000, 'speech transcription');
+  const speechBatchPostLimiter = limit(30, 60_000, 'batch speech upload');
+  const speechBatchPollLimiter = limit(120, 60_000, 'batch speech status');
+  const diagnosticsLimiter = limit(45, 60_000, 'provider diagnostics');
+  const diagnosticsSampleLimiter = limit(15, 60_000, 'live sample diagnostics');
+  const ttsLimiter = limit(60, 60_000, 'text-to-speech');
+  const translateLimiter = limit(90, 60_000, 'translation');
+  const orchestrateLimiter = limit(60, 60_000, 'orchestration');
+
+  const largeAudioJsonParser = express.json({ limit: '35mb' });
+  app.use('/api/speech/transcribe', largeAudioJsonParser);
+  app.use('/api/speech/batch', (req: Request, res: Response, next: NextFunction) =>
+    req.method === 'POST' ? largeAudioJsonParser(req, res, next) : next()
+  );
+  app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const publicConfig = buildPublicConfig(config);
@@ -141,7 +182,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     res.json(buildPublicConfig(config));
   });
 
-  app.post('/api/speech/transcribe', async (req: Request, res: Response) => {
+  app.post('/api/speech/transcribe', speechRestLimiter, async (req: Request, res: Response) => {
     try {
       const { audioBase64, mimeType, languageCode, mode, allowCloud, durationSec } = req.body ?? {};
       if (allowCloud !== true) {
@@ -158,12 +199,27 @@ export function createApp(deps: AppDependencies = {}): Express {
         });
         return;
       }
+      const cleanMime = typeof mimeType === 'string' && mimeType.trim() ? mimeType : 'audio/webm';
+      if (!isAllowedAudioMime(cleanMime)) {
+        res.status(400).json({
+          success: false,
+          error: `Unsupported audio MIME type "${cleanMime}".`,
+        });
+        return;
+      }
 
       const audioBuffer = Buffer.from(audioBase64, 'base64');
       if (audioBuffer.byteLength === 0) {
         res.status(400).json({
           success: false,
           error: 'Decoded audio buffer is empty (0 bytes).',
+        });
+        return;
+      }
+      if (audioBuffer.byteLength > MAX_REST_AUDIO_BYTES) {
+        res.status(413).json({
+          success: false,
+          error: 'Audio payload exceeds 15 MB limit for REST speech transcription.',
         });
         return;
       }
@@ -178,10 +234,10 @@ export function createApp(deps: AppDependencies = {}): Express {
 
       const result = await speechProvider.transcribeAudio({
         audioBuffer,
-        mimeType: typeof mimeType === 'string' && mimeType.trim() ? mimeType : 'audio/webm',
+        mimeType: cleanMime,
         languageCode: typeof languageCode === 'string' ? languageCode : 'auto',
         mode: mode === 'codemix' ? 'codemix' : 'transcribe',
-        durationSec: typeof durationSec === 'number' ? durationSec : undefined,
+        durationSec: typeof durationSec === 'number' && durationSec >= 0 ? durationSec : undefined,
       });
 
       if (result.errorCode === 'DURATION_EXCEEDS_REST_LIMIT') {
@@ -196,7 +252,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.post('/api/speech/batch', async (req: Request, res: Response) => {
+  app.post('/api/speech/batch', speechBatchPostLimiter, async (req: Request, res: Response) => {
     try {
       const { audioBase64, mimeType, languageCode, mode, allowCloud, clientRequestId, waitMs } =
         req.body ?? {};
@@ -214,11 +270,26 @@ export function createApp(deps: AppDependencies = {}): Express {
         });
         return;
       }
+      const cleanMime = typeof mimeType === 'string' && mimeType.trim() ? mimeType : 'audio/webm';
+      if (!isAllowedAudioMime(cleanMime)) {
+        res.status(400).json({
+          success: false,
+          error: `Unsupported audio MIME type "${cleanMime}".`,
+        });
+        return;
+      }
       const audioBuffer = Buffer.from(audioBase64, 'base64');
       if (audioBuffer.byteLength === 0) {
         res.status(400).json({
           success: false,
           error: 'Decoded audio buffer is empty (0 bytes).',
+        });
+        return;
+      }
+      if (audioBuffer.byteLength > MAX_BATCH_AUDIO_BYTES) {
+        res.status(413).json({
+          success: false,
+          error: 'Audio payload exceeds 25 MB limit for Batch speech transcription.',
         });
         return;
       }
@@ -232,10 +303,13 @@ export function createApp(deps: AppDependencies = {}): Express {
 
       const result = await batchSpeechProvider.submitBatchJob({
         audioBuffer,
-        mimeType: typeof mimeType === 'string' && mimeType.trim() ? mimeType : 'audio/webm',
+        mimeType: cleanMime,
         languageCode: typeof languageCode === 'string' ? languageCode : 'auto',
         mode: mode === 'codemix' ? 'codemix' : 'transcribe',
-        clientRequestId: typeof clientRequestId === 'string' ? clientRequestId : undefined,
+        clientRequestId:
+          typeof clientRequestId === 'string' && clientRequestId.length <= 128
+            ? clientRequestId
+            : undefined,
         waitMs: typeof waitMs === 'number' ? Math.min(20000, Math.max(0, waitMs)) : 9000,
       });
 
@@ -246,7 +320,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.get('/api/speech/batch/:jobId', async (req: Request, res: Response) => {
+  app.get('/api/speech/batch/:jobId', speechBatchPollLimiter, async (req: Request, res: Response) => {
     try {
       if (req.query.allowCloud !== 'true') {
         res.status(403).json({
@@ -256,8 +330,8 @@ export function createApp(deps: AppDependencies = {}): Express {
         return;
       }
       const jobId = String(req.params.jobId ?? '').trim();
-      if (!jobId) {
-        res.status(400).json({ success: false, error: 'Missing batch jobId.' });
+      if (!jobId || !BATCH_JOB_ID_PATTERN.test(jobId)) {
+        res.status(400).json({ success: false, error: 'Invalid or missing batch jobId.' });
         return;
       }
       const result = await batchSpeechProvider.getJobStatus(jobId);
@@ -268,7 +342,17 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.post('/api/diagnostics/probe', async (req: Request, res: Response) => {
+  app.post(
+    '/api/diagnostics/probe',
+    diagnosticsLimiter,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (req.body?.runSample === true) {
+        diagnosticsSampleLimiter(req, res, next);
+        return;
+      }
+      next();
+    },
+    async (req: Request, res: Response) => {
     try {
       const { provider, allowCloud, runSample, languageCode, voiceProfile, speaker, pace } =
         req.body ?? {};
@@ -312,7 +396,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.post('/api/tts/speak', async (req: Request, res: Response) => {
+  app.post('/api/tts/speak', ttsLimiter, async (req: Request, res: Response) => {
     try {
       const { text, targetLanguage, speaker, pace, model, voiceProfile, allowCloud } =
         req.body ?? {};
@@ -327,6 +411,13 @@ export function createApp(deps: AppDependencies = {}): Express {
         res.status(400).json({
           success: false,
           error: 'Field "text" must be a non-empty string.',
+        });
+        return;
+      }
+      if (text.trim().length > 2500) {
+        res.status(400).json({
+          success: false,
+          error: 'Field "text" exceeds maximum length of 2500 characters.',
         });
         return;
       }
@@ -361,7 +452,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.post('/api/translate', async (req: Request, res: Response) => {
+  app.post('/api/translate', translateLimiter, async (req: Request, res: Response) => {
     try {
       const { text, sourceLanguage, targetLanguage, allowCloud, preferredProvider } = req.body ?? {};
       if (typeof text !== 'string' || !text.trim()) {
@@ -438,6 +529,12 @@ export function createApp(deps: AppDependencies = {}): Express {
       if (typeof transcript !== 'string' || !transcript.trim()) {
         res.status(400).json({
           error: 'Field "transcript" must be a non-empty string.',
+        });
+        return;
+      }
+      if (transcript.length > 15_000) {
+        res.status(400).json({
+          error: 'Field "transcript" exceeds maximum length of 15000 characters.',
         });
         return;
       }
@@ -537,7 +634,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.post('/api/orchestrate', async (req: Request, res: Response) => {
+  app.post('/api/orchestrate', orchestrateLimiter, async (req: Request, res: Response) => {
     try {
       const body = req.body as Record<string, unknown> | undefined;
       const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -550,6 +647,10 @@ export function createApp(deps: AppDependencies = {}): Express {
 
       if (!text) {
         res.status(400).json({ error: 'Field "text" must be a non-empty string.' });
+        return;
+      }
+      if (text.length > 2000) {
+        res.status(400).json({ error: 'Field "text" exceeds maximum length of 2000 characters.' });
         return;
       }
       if (!targetLanguage) {
@@ -586,6 +687,10 @@ export function createApp(deps: AppDependencies = {}): Express {
     const items = Array.isArray(req.body?.items) ? req.body.items : null;
     if (!items) {
       res.status(400).json({ error: 'Field "items" must be an array.' });
+      return;
+    }
+    if (items.length > 100) {
+      res.status(400).json({ error: 'Field "items" exceeds maximum batch size of 100.' });
       return;
     }
 
@@ -660,6 +765,13 @@ export function createApp(deps: AppDependencies = {}): Express {
     ) => {
       if (err.type === 'entity.parse.failed') {
         res.status(400).json({ error: 'Malformed JSON request body.' });
+        return;
+      }
+      if (err.type === 'entity.too.large' || err.status === 413) {
+        res.status(413).json({
+          success: false,
+          error: 'Request payload exceeds maximum allowed size.',
+        });
         return;
       }
       if (req.path.startsWith('/api/')) {
